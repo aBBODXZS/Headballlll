@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>هيد بول أونلاين</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f1ea;--fg:#1d2433;--card:#fff;--acc:#e8553d}
+@media (prefers-color-scheme:dark){:root{--bg:#12161f;--fg:#eef1f7;--card:#1c2230;--acc:#ff6b52;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,"Segoe UI",Tahoma,sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px;min-height:100vh;user-select:none;touch-action:manipulation}
+h1{margin:6px 0 0;font-size:26px}
+#menu,#game{width:100%;max-width:820px;display:flex;flex-direction:column;align-items:center;gap:12px}
+#game{display:none}
+#teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;width:100%}
+.team{background:var(--card);border:3px solid transparent;border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.team.sel{border-color:var(--acc)}
+.sw{width:54px;height:54px;border-radius:50%;border:2px solid #0004}
+button.go{background:var(--acc);color:#fff;border:0;border-radius:14px;padding:14px 40px;font-size:20px;font-weight:700}
+#st{background:var(--card);border-radius:12px;padding:8px 14px;text-align:center;width:100%}
+canvas{width:100%;aspect-ratio:2/1;border-radius:14px;touch-action:none}
+#pad{display:none;width:100%;justify-content:space-between;direction:ltr}
+@media (pointer:coarse){#pad{display:flex}}
+#pad div{display:flex;gap:10px}
+#pad button{width:68px;height:68px;border-radius:50%;border:0;background:var(--card);color:var(--fg);font-size:26px;box-shadow:0 2px 6px #0003}
+#pad button:active{background:var(--acc);color:#fff}
+#ov{position:fixed;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;font-size:34px;font-weight:700;z-index:5}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<h1>⚽ هيد بول أونلاين</h1>
+<div id="menu">
+  <div>اختر ألوان فريقك</div>
+  <div id="teams"></div>
+  <button class="go" id="play">العب الآن</button>
+</div>
+<div id="game">
+  <div id="st"></div>
+  <canvas id="c" width="800" height="400"></canvas>
+  <div id="pad"><div><button data-k="l">◀</button><button data-k="r">▶</button></div><div><button data-k="u">⬆</button><button data-k="s">⚽</button></div></div>
+  <small>الأسهم أو A/D للحركة · ↑ أو W قفز · مسافة ركل · أول من يسجل 5 يفوز</small>
+</div>
+<div id="ov"><div id="ovt"></div><button class="go" id="again">العب مرة ثانية</button></div>
+<script>
+const TEAMS=[
+ ['ريال مدريد','#ffffff','#febe10'],['برشلونة','#a50044','#004d98'],['مانشستر يونايتد','#da291c','#fbe122'],
+ ['ليفربول','#c8102e','#f6eb61'],['بايرن ميونخ','#dc052d','#ffffff'],['يوفنتوس','#111111','#ffffff'],
+ ['باريس سان جيرمان','#004170','#da291c'],['تشيلسي','#034694','#ffffff'],['أرسنال','#ef0107','#ffffff'],
+ ['مانشستر سيتي','#6cabdd','#ffffff'],['ميلان','#fb090b','#111111'],['إنتر','#0068a8','#111111'],
+ ['أتلتيكو مدريد','#cb3524','#ffffff'],['دورتموند','#fde100','#111111'],['البرازيل','#ffdf00','#009b3a'],
+ ['الأرجنتين','#75aadb','#ffffff'],['الهلال','#0057b8','#ffffff'],['النصر','#ffd100','#0a3a8c'],
+ ['الاتحاد','#ffd200','#111111'],['الأهلي','#00793a','#ffffff']];
+const $=id=>document.getElementById(id);
+let team=+(localStorage.getItem('hb_team')||0);
+const tg=$('teams');
+TEAMS.forEach((t,i)=>{const d=document.createElement('div');d.className='team'+(i===team?' sel':'');
+ d.innerHTML=`<div class="sw" style="background:linear-gradient(135deg,${t[1]} 50%,${t[2]} 50%)"></div><span>${t[0]}</span>`;
+ d.onclick=()=>{team=i;try{localStorage.setItem('hb_team',i)}catch(e){}document.querySelectorAll('.team').forEach(x=>x.classList.remove('sel'));d.classList.add('sel')};
+ tg.appendChild(d)});
+
+const W=800,FL=390,R=28,BR=14,GY=240;
+const cv=$('c'),ctx=cv.getContext('2d');
+const keys={l:0,r:0,u:0,s:0},kmap={ArrowLeft:'l',a:'l',A:'l',ArrowRight:'r',d:'r',D:'r',ArrowUp:'u',w:'u',W:'u',' ':'s'};
+let ws=null,side=0,cols=[],S=null,D=[{x:150,y:362,f:1,k:0},{x:650,y:362,f:-1,k:0}],B={x:400,y:180},lastG=0,flash=0,inGame=false,sent='';
+function pushInput(){const s=JSON.stringify(keys);if(s!==sent&&ws&&ws.readyState===1){sent=s;ws.send(JSON.stringify({t:'in',...keys}))}}
+addEventListener('keydown',e=>{const k=kmap[e.key];if(k){keys[k]=1;pushInput();e.preventDefault()}});
+addEventListener('keyup',e=>{const k=kmap[e.key];if(k){keys[k]=0;pushInput()}});
+document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.k;
+ b.addEventListener('pointerdown',e=>{keys[k]=1;pushInput();e.preventDefault()});
+ ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>{keys[k]=0;pushInput()}))});
+
+function show(g){$('menu').style.display=g?'none':'flex';$('game').style.display=g?'flex':'none';$('ov').style.display='none'}
+function connect(){
+ show(true);inGame=false;S=null;$('st').textContent='🔎 جاري البحث عن منافس…';
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>ws.send(JSON.stringify({t:'join',team}));
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='m'){side=m.side;inGame=true;lastG=0;sent='';
+   cols=[0,1].map(i=>{const t=TEAMS[m.teams[i]];return(m.swap&&i===1)?[t[2],t[1]]:[t[1],t[2]]});
+   $('st').textContent=`أنت ${side?'اللاعب الأيمن':'اللاعب الأيسر'} ضد ${TEAMS[m.teams[1-side]][0]} 🔥`}
+  else if(m.t==='s'){S=m;if(m.g!==lastG){lastG=m.g;flash=60}
+   if(m.w>=0){$('ovt').textContent=m.w===side?'🏆 فزت!':'😔 خسرت';$('ov').style.display='flex'}}
+  else if(m.t==='end'){backMenu()}
+  else if(m.t==='left'){$('ovt').textContent='المنافس غادر 🚪';$('ov').style.display='flex'}};
+ ws.onclose=()=>{if(inGame&&$('ov').style.display!=='flex'){$('ovt').textContent='انقطع الاتصال';$('ov').style.display='flex'}};
+}
+function backMenu(){try{ws&&ws.close()}catch(e){}ws=null;inGame=false;show(false)}
+$('play').onclick=connect;$('again').onclick=backMenu;
+
+function head(p,c){
+ ctx.fillStyle='#0003';ctx.beginPath();ctx.ellipse(p.x,FL+2,R,6,0,0,7);ctx.fill();
+ ctx.fillStyle=c[0];ctx.strokeStyle='#222';ctx.lineWidth=2;ctx.fillRect(p.x-12,p.y+R-6,24,20);ctx.strokeRect(p.x-12,p.y+R-6,24,20);
+ const kk=p.k>0?Math.sin((14-p.k)/14*Math.PI):0;
+ ctx.fillStyle=c[1];ctx.beginPath();ctx.ellipse(p.x+p.f*(14+kk*26),p.y+R+16-kk*14,14,7,0,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#f1c27d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,R,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle=c[0];ctx.beginPath();ctx.arc(p.x,p.y-4,R,Math.PI,0);ctx.fill();ctx.stroke();
+ ctx.fillStyle=c[1];ctx.fillRect(p.x-R,p.y-9,R*2,5);
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x+p.f*10,p.y+3,7,0,7);ctx.fill();
+ ctx.fillStyle='#000';ctx.beginPath();ctx.arc(p.x+p.f*12,p.y+3,3.2,0,7);ctx.fill();
+}
+function draw(){
+ ctx.fillStyle='#2a9d5c';ctx.fillRect(0,0,W,400);
+ ctx.fillStyle='#248f53';for(let i=0;i<8;i+=2)ctx.fillRect(i*100,0,100,400);
+ ctx.fillStyle='#7a5c3a';ctx.fillRect(0,FL,W,10);
+ ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(400,0);ctx.lineTo(400,FL);ctx.stroke();
+ ctx.beginPath();ctx.arc(400,FL,60,Math.PI,0);ctx.stroke();
+ for(const g of[[0,1],[W,-1]]){ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(g[0],GY);ctx.lineTo(g[0]+g[1]*50,GY);ctx.stroke();
+  ctx.strokeStyle='#fff6';ctx.lineWidth=1;for(let y=GY;y<FL;y+=15){ctx.beginPath();ctx.moveTo(g[0],y);ctx.lineTo(g[0]+g[1]*50,y);ctx.stroke()}}
+ if(!S||!cols.length)return;
+ S.p.forEach((q,i)=>{const d=D[i];d.x+=(q[0]-d.x)*.6;d.y+=(q[1]-d.y)*.6;d.f=q[2];d.k=q[3];head(d,cols[i])});
+ B.x+=(S.b[0]-B.x)*.6;B.y+=(S.b[1]-B.y)*.6;
+ ctx.fillStyle='#fff';ctx.strokeStyle='#222';ctx.lineWidth=2;ctx.beginPath();ctx.arc(B.x,B.y,BR,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#222';ctx.beginPath();ctx.arc(B.x,B.y,4.5,0,7);ctx.fill();
+ const me=D[side];ctx.fillStyle='#ffd23f';ctx.font='bold 18px system-ui';ctx.textAlign='center';ctx.fillText('▼',me.x,me.y-R-8);
+ ctx.font='bold 38px system-ui';ctx.fillStyle='#fff';ctx.fillText(S.s[0]+' : '+S.s[1],400,48);
+ if(flash>0){flash--;ctx.font='bold 46px system-ui';ctx.fillStyle='#ffd23f';ctx.strokeStyle='#000';ctx.lineWidth=5;ctx.strokeText('⚽ جوووول!',400,150);ctx.fillText('⚽ جوووول!',400,150)}
+}
+(function loop(){draw();requestAnimationFrame(loop)})();
+</script>
+</body>
+</html>
